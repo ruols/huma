@@ -492,6 +492,53 @@ pub fn resolve_project_identity_with_options(
     }
 }
 
+/// Resolves a deterministic virtual [`ProjectIdentity`] from a harness-native logical project
+/// (such as Antigravity / `agy-cli` `project_id` + display name) when filesystem-based
+/// resolution yields `_global`.
+///
+/// Reuses the canonical `dir-<16hex>` ID format and [`ProjectKind::Directory`] with
+/// `root_path: None` so zero database schema migrations or sync protocol changes are needed.
+pub fn resolve_harness_logical_project_identity(
+    harness_namespace: &str,
+    harness_project_id: &str,
+    project_name: Option<&str>,
+) -> ProjectIdentity {
+    let ns = harness_namespace.trim().to_ascii_lowercase();
+    let pid = harness_project_id.trim();
+    if ns.is_empty() || pid.is_empty() || pid == "outside-of-project" {
+        return global_identity();
+    }
+
+    let seed = format!("huma:v1:harness-project:{ns}:{pid}");
+    let digest = sha256_hex(seed.as_bytes());
+    let project_id = ProjectId::new_unchecked(format!("dir-{}", &digest[..16]));
+
+    let display_name = project_name
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+        .unwrap_or_else(|| {
+            if pid == "default-cli-project" {
+                "CLI Project".to_string()
+            } else {
+                let short: String = pid.chars().take(12).collect();
+                format!("Project {short}")
+            }
+        });
+
+    ProjectIdentity {
+        project_id,
+        name: display_name,
+        kind: ProjectKind::Directory,
+        root_path: None,
+        git_root_commit: None,
+        git_remote_url: None,
+        raw_git_remote_url: None,
+        code_commit_sha: None,
+        code_branch: None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -738,5 +785,36 @@ mod tests {
             normalize_git_remote_url(Some("git@github.com:org/项目")),
             Some("github.com/org/项目".to_string())
         );
+    }
+
+    #[test]
+    fn resolves_harness_logical_project_identity_deterministically() {
+        let a = resolve_harness_logical_project_identity(
+            "antigravity",
+            "9addc989-00e7-499a-9c9f-8798d9935749",
+            Some("家服务器相关"),
+        );
+        let b = resolve_harness_logical_project_identity(
+            "Antigravity",
+            "9addc989-00e7-499a-9c9f-8798d9935749",
+            Some("家服务器相关"),
+        );
+        assert_eq!(a.project_id, b.project_id);
+        assert!(a.project_id.as_str().starts_with("dir-"));
+        assert_eq!(a.name, "家服务器相关");
+        assert_eq!(a.kind, ProjectKind::Directory);
+        assert_eq!(a.root_path, None);
+
+        let cli_default =
+            resolve_harness_logical_project_identity("antigravity", "default-cli-project", None);
+        assert_eq!(cli_default.name, "CLI Project");
+        assert!(!cli_default.project_id.is_global());
+
+        let outside = resolve_harness_logical_project_identity(
+            "antigravity",
+            "outside-of-project",
+            Some("ignored"),
+        );
+        assert!(outside.project_id.is_global());
     }
 }

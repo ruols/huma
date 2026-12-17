@@ -7,6 +7,7 @@ use crate::generic::utils::{
 use crate::tier1::antigravity::proto_wire::extract_raw_summary_from_summaries_proto;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -233,6 +234,54 @@ pub fn read_antigravity_summaries(base_dir: &Path) -> Vec<AntigravitySummaryRow>
     })
 }
 
+/// Safely reads Antigravity logical project display names (`project_id -> project_name`)
+/// from `conversation_summaries.db` by joining `conversation_summaries` with `conversations_fts`.
+/// Returns an empty map cleanly when the database or `conversations_fts` table is absent.
+pub fn read_antigravity_project_names(base_dir: &Path) -> HashMap<String, String> {
+    let db_path = base_dir.join("conversation_summaries.db");
+    if !db_path.is_file() {
+        return HashMap::new();
+    }
+
+    with_readonly_sqlite_or_default(&db_path, HashMap::new(), |conn| {
+        let summary_cols = list_sqlite_columns(conn, "conversation_summaries");
+        let fts_cols = list_sqlite_columns(conn, "conversations_fts");
+        if !summary_cols.contains("conversation_id")
+            || !summary_cols.contains("project_id")
+            || !fts_cols.contains("conversation_id")
+            || !fts_cols.contains("project")
+        {
+            return Ok(HashMap::new());
+        }
+
+        let mut stmt = conn.prepare(
+            "SELECT cs.project_id, f.project
+             FROM conversation_summaries cs
+             JOIN conversations_fts f ON cs.conversation_id = f.conversation_id
+             WHERE cs.project_id IS NOT NULL
+               AND trim(cs.project_id) != ''
+               AND trim(cs.project_id) != 'outside-of-project'
+               AND f.project IS NOT NULL
+               AND trim(f.project) != ''",
+        )?;
+
+        let mut rows = stmt.query([])?;
+        let mut names = HashMap::new();
+        while let Some(row) = rows.next()? {
+            let pid = row.get::<_, String>(0).unwrap_or_default();
+            let pname = row.get::<_, String>(1).unwrap_or_default();
+            let pid = pid.trim();
+            let pname = pname.trim();
+            if !pid.is_empty() && !pname.is_empty() {
+                names
+                    .entry(pid.to_string())
+                    .or_insert_with(|| pname.to_string());
+            }
+        }
+        Ok(names)
+    })
+}
+
 /// Safely extracts the raw `CascadeTrajectorySummary` protobuf blob for `conversation_id`
 /// from `conversation_summaries.db` (`raw_summary` column), falling back to
 /// `agyhub_summaries_proto.pb` / `jetbox_summaries_proto.pb`.
@@ -331,4 +380,58 @@ pub fn list_brain_conversation_dirs(base_dir: &Path) -> Vec<BrainConversationDir
 
     results.sort_by(|a, b| b.mtime_iso.cmp(&a.mtime_iso));
     results
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rusqlite::Connection;
+    use tempfile::TempDir;
+
+    #[test]
+    fn reads_antigravity_project_names_from_fts_and_handles_missing_fts() {
+        let tmp = TempDir::new().unwrap();
+        let db_path = tmp.path().join("conversation_summaries.db");
+
+        // Legacy DB without conversations_fts returns empty map without error
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE conversation_summaries (
+                    conversation_id TEXT PRIMARY KEY,
+                    project_id TEXT NOT NULL DEFAULT ''
+                );
+                INSERT INTO conversation_summaries VALUES ('c1', 'proj-1');",
+            )
+            .unwrap();
+        }
+        assert!(read_antigravity_project_names(tmp.path()).is_empty());
+
+        // DB with conversations_fts resolves project_id -> display name and skips outside-of-project
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute_batch(
+                "CREATE VIRTUAL TABLE conversations_fts USING fts5(
+                    conversation_id UNINDEXED,
+                    project
+                );
+                INSERT INTO conversation_summaries VALUES
+                    ('c2', 'proj-2'),
+                    ('c3', 'outside-of-project');
+                INSERT INTO conversations_fts (conversation_id, project) VALUES
+                    ('c1', '家服务器相关'),
+                    ('c2', 'Antigravity iOS App'),
+                    ('c3', 'Should Ignore');",
+            )
+            .unwrap();
+        }
+
+        let names = read_antigravity_project_names(tmp.path());
+        assert_eq!(names.get("proj-1").map(String::as_str), Some("家服务器相关"));
+        assert_eq!(
+            names.get("proj-2").map(String::as_str),
+            Some("Antigravity iOS App")
+        );
+        assert!(!names.contains_key("outside-of-project"));
+    }
 }

@@ -1318,12 +1318,18 @@ impl<'a> DbTx<'a> {
                 incoming.created_at.clone()
             };
             let updated_hlc = existing.updated_hlc.max(incoming.updated_hlc);
+            let project_id = if existing.project_id.is_global() && !incoming.project_id.is_global()
+            {
+                incoming.project_id.clone()
+            } else {
+                existing.project_id
+            };
 
             (
                 Session {
                     session_id: existing.session_id,
                     org_id: existing.org_id,
-                    project_id: existing.project_id,
+                    project_id,
                     display_slug,
                     title,
                     title_hlc,
@@ -1394,7 +1400,8 @@ impl<'a> DbTx<'a> {
                     archived = ?8,
                     archived_hlc = ?9,
                     created_at = ?10,
-                    updated_hlc = ?11
+                    updated_hlc = ?11,
+                    project_id = ?12
                  WHERE session_id = ?1",
                 params![
                     session_id_str,
@@ -1408,6 +1415,7 @@ impl<'a> DbTx<'a> {
                     merged.archived_hlc.encode(),
                     merged.created_at,
                     merged.updated_hlc.encode(),
+                    merged.project_id.as_str(),
                 ],
             )?;
 

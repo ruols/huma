@@ -2204,6 +2204,7 @@ fn compact_domain_events(mut input: Vec<PulledEventWithWriter>) -> Vec<PulledEve
             }
 
             HwalEventPayload::SessionUpsert {
+                project_id,
                 session_id,
                 display_slug,
                 title,
@@ -2215,6 +2216,7 @@ fn compact_domain_events(mut input: Vec<PulledEventWithWriter>) -> Vec<PulledEve
             } => {
                 if let Some(existing) = sessions.get_mut(session_id) {
                     if let HwalEventPayload::SessionUpsert {
+                        project_id: ref mut ex_project_id,
                         display_slug: ref mut ex_slug,
                         title: ref mut ex_title,
                         origin_conversation_id: ref mut ex_conv,
@@ -2224,6 +2226,9 @@ fn compact_domain_events(mut input: Vec<PulledEventWithWriter>) -> Vec<PulledEve
                         ..
                     } = existing.event.payload
                     {
+                        if ex_project_id.is_global() && !project_id.is_global() {
+                            *ex_project_id = project_id.clone();
+                        }
                         if item.event.hlc >= existing.event.hlc {
                             *ex_slug = display_slug.clone();
                             *ex_title = title.clone();

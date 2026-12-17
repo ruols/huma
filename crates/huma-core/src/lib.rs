@@ -55,8 +55,8 @@ pub use disagg::{
 pub use error::{CoreError, CoreResult};
 pub use fingerprint::{
     compute_project_id, compute_v1_project_fingerprint, extract_project_name, inspect_git_project,
-    normalize_git_remote_url, resolve_project_identity, resolve_project_identity_with_options,
-    GitProjectInfo, ProjectIdentity, ResolveProjectOptions,
+    normalize_git_remote_url, resolve_harness_logical_project_identity, resolve_project_identity,
+    resolve_project_identity_with_options, GitProjectInfo, ProjectIdentity, ResolveProjectOptions,
 };
 pub use hash::{
     domain_sha256, hash_chunk, hash_pack, hash_snapshot, hash_turn, sha256_bytes, sha256_hex,

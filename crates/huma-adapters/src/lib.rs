@@ -27,13 +27,15 @@ pub use generic::utils::{is_generic_placeholder_title, is_redundant_prefix_title
 pub use registry::AdapterRegistry;
 pub use tier1::antigravity::{
     is_antigravity_language_server_running, prune_antigravity_summary_entries,
-    read_antigravity_sqlite_step_count, read_antigravity_sqlite_step_count_from_bytes,
-    reconcile_antigravity_mirrored_summaries, reconcile_antigravity_mirrored_summaries_full,
+    read_antigravity_project_names, read_antigravity_sqlite_step_count,
+    read_antigravity_sqlite_step_count_from_bytes, reconcile_antigravity_mirrored_summaries,
+    reconcile_antigravity_mirrored_summaries_full,
     reconcile_antigravity_mirrored_summaries_full_in_dirs,
     reconcile_antigravity_mirrored_summaries_full_with_options,
     reconcile_antigravity_mirrored_summaries_in_dir,
-    reconcile_antigravity_mirrored_summaries_with_options, AntigravityProtoReconcileReport,
-    AntigravityReconcileInput, CLI_SUMMARIES_PROTO_FILENAME, DESKTOP_SUMMARIES_PROTO_FILENAME,
+    reconcile_antigravity_mirrored_summaries_with_options, resolve_antigravity_project_name_map,
+    AntigravityProtoReconcileReport, AntigravityReconcileInput, CLI_SUMMARIES_PROTO_FILENAME,
+    DESKTOP_SUMMARIES_PROTO_FILENAME,
 };
 pub use types::{
     AdapterEnv, ExportOptions, ExportedArtifact, ExportedSession, ExportedTurn, HarnessAdapter,

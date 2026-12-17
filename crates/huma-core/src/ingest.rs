@@ -518,7 +518,14 @@ pub fn ingest_exported_session(
     let (session_to_upsert, session_needs_outbox) = match route.existing_session {
         Some(prev) => {
             let title_changed = prev.title != clean_title;
+            let project_upgraded = prev.project_id.is_global() && !project_id.is_global();
+            let next_project_id = if project_upgraded {
+                project_id.clone()
+            } else {
+                prev.project_id.clone()
+            };
             let next = Session {
+                project_id: next_project_id,
                 title: if title_changed {
                     clean_title.clone()
                 } else {
@@ -537,7 +544,7 @@ pub fn ingest_exported_session(
                 updated_hlc: session_hlc,
                 ..prev
             };
-            (next, title_changed)
+            (next, title_changed || project_upgraded)
         }
         None => {
             let fresh = Session {

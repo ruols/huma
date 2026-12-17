@@ -26,16 +26,17 @@ use chrono::{DateTime, Duration as ChronoDuration, Local, NaiveDate, SecondsForm
 use futures_util::FutureExt;
 use huma_adapters::{
     exported_session_to_ingest_request, extract_session_metadata,
-    hydrated_head_data_to_snapshot_with_options, AdapterEnv, AdapterRegistry, ExportOptions,
-    HydrateBridgeOptions, IngestBridgeOptions, ListFilter, LiveSessionSummary, RestoreMode,
-    RestoreOptions,
+    hydrated_head_data_to_snapshot_with_options, resolve_antigravity_project_name_map, AdapterEnv,
+    AdapterRegistry, ExportOptions, HydrateBridgeOptions, IngestBridgeOptions, ListFilter,
+    LiveSessionSummary, RestoreMode, RestoreOptions,
 };
 use huma_core::cas::LocalCasStore;
 use huma_core::db::{SessionListFilter, V2Database};
 use huma_core::dlp::DefaultDlpScanner;
 use huma_core::export::{export_to_git_layout, ExportGitOptions};
 use huma_core::fingerprint::{
-    resolve_project_identity_with_options, ProjectIdentity, ResolveProjectOptions,
+    resolve_harness_logical_project_identity, resolve_project_identity_with_options,
+    ProjectIdentity, ResolveProjectOptions,
 };
 use huma_core::hlc::{Hlc, HlcClock};
 use huma_core::ids::{
@@ -1107,18 +1108,24 @@ impl V2Engine {
                     db.list_all_bindings_map().map_err(map_core_err)?
                 };
                 let mut identity_cache: HashMap<Option<String>, ProjectIdentity> = HashMap::new();
+                let antigravity_project_names = if raw_live
+                    .iter()
+                    .any(|s| matches!(s.harness, HarnessId::Antigravity | HarnessId::AgyCli))
+                {
+                    resolve_antigravity_project_name_map(&env)
+                } else {
+                    HashMap::new()
+                };
                 let mut live_sessions = Vec::with_capacity(raw_live.len());
                 let mut untracked_live_sessions = Vec::new();
 
                 for live in raw_live {
-                    let identity = identity_cache
-                        .entry(live.project_path.clone())
-                        .or_insert_with(|| {
-                            resolve_project_identity_with_options(
-                                live.project_path.as_deref(),
-                                &resolve_opts,
-                            )
-                        });
+                    let identity = resolve_live_session_project_identity(
+                        &live,
+                        &resolve_opts,
+                        &mut identity_cache,
+                        &antigravity_project_names,
+                    );
                     let live_fp = identity.project_id.as_str().to_string();
                     if let Some(ref want_fp) = project_filter {
                         if want_fp.as_str() != live_fp {
@@ -1397,6 +1404,14 @@ impl V2Engine {
             db.list_all_bindings_map().map_err(map_core_err)?
         };
         let mut identity_cache: HashMap<Option<String>, ProjectIdentity> = HashMap::new();
+        let antigravity_project_names = if live_list
+            .iter()
+            .any(|s| matches!(s.harness, HarnessId::Antigravity | HarnessId::AgyCli))
+        {
+            resolve_antigravity_project_name_map(&env)
+        } else {
+            HashMap::new()
+        };
 
         let mut summary = IngestBatchSummary::default();
         let mut device_paths_updates: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
@@ -1405,14 +1420,12 @@ impl V2Engine {
             let harness_name = live.harness.as_str();
             let conv_id = live.conversation_id.clone();
 
-            let identity = identity_cache
-                .entry(live.project_path.clone())
-                .or_insert_with(|| {
-                    resolve_project_identity_with_options(
-                        live.project_path.as_deref(),
-                        &resolve_opts,
-                    )
-                });
+            let identity = resolve_live_session_project_identity(
+                &live,
+                &resolve_opts,
+                &mut identity_cache,
+                &antigravity_project_names,
+            );
             let live_fp = identity.project_id.as_str();
 
             if let Some(want_fp) = params
@@ -1483,7 +1496,17 @@ impl V2Engine {
                         live.step_count
                             .is_some_and(|sc| (sc as usize) > rec.target_turn_count)
                     });
-                    if !needs_native_mirror_backfill && !mirror_may_have_continued {
+                    let needs_project_reclassify = !identity.project_id.is_global()
+                        && (b.bound_project_id.is_global()
+                            || db
+                                .get_session(b.session_id)
+                                .ok()
+                                .flatten()
+                                .is_some_and(|s| s.project_id.is_global()));
+                    if !needs_native_mirror_backfill
+                        && !mirror_may_have_continued
+                        && !needs_project_reclassify
+                    {
                         let unchanged_mtime =
                             match (live.updated_mtime_ms, b.last_ingested_mtime_ms) {
                                 (Some(cur), Some(prev)) => cur <= prev,
@@ -6666,6 +6689,36 @@ fn binary_mirror_local_mtime_ms(
         }
     }
     latest
+}
+
+fn resolve_live_session_project_identity(
+    live: &LiveSessionSummary,
+    resolve_opts: &ResolveProjectOptions,
+    identity_cache: &mut HashMap<Option<String>, ProjectIdentity>,
+    antigravity_project_names: &HashMap<String, String>,
+) -> ProjectIdentity {
+    let base = identity_cache
+        .entry(live.project_path.clone())
+        .or_insert_with(|| {
+            resolve_project_identity_with_options(live.project_path.as_deref(), resolve_opts)
+        })
+        .clone();
+
+    if base.project_id.is_global()
+        && matches!(live.harness, HarnessId::Antigravity | HarnessId::AgyCli)
+    {
+        if let Some(hpid) = live
+            .harness_project_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && *s != "outside-of-project")
+        {
+            let name = antigravity_project_names.get(hpid).map(String::as_str);
+            return resolve_harness_logical_project_identity("antigravity", hpid, name);
+        }
+    }
+
+    base
 }
 
 fn project_to_identity(project: &Project, root_path: Option<String>) -> ProjectIdentity {

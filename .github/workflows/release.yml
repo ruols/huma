@@ -75,8 +75,6 @@ jobs:
         include:
           - arch: arm64
             rust_target: aarch64-apple-darwin
-          - arch: x64
-            rust_target: x86_64-apple-darwin
     steps:
       - uses: actions/checkout@v4
         with:
@@ -181,69 +179,6 @@ jobs:
           if-no-files-found: error
           retention-days: 5
 
-  build-desktop-windows:
-    runs-on: windows-latest
-    env:
-      CARGO_INCREMENTAL: "0"
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.tag || github.ref }}
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: tools/huma-tsnet/go.mod
-          cache-dependency-path: tools/huma-tsnet/go.sum
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: x86_64-pc-windows-msvc
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: windows-x64
-          cache-on-failure: true
-      - name: Determine release version
-        id: meta
-        shell: bash
-        env:
-          REF_NAME: ${{ github.ref_name }}
-          REF_TYPE: ${{ github.ref_type }}
-          INPUT_TAG: ${{ inputs.tag }}
-        run: |
-          set -euo pipefail
-          if [ "$REF_TYPE" = "tag" ]; then
-            VERSION="${REF_NAME#v}"
-          elif [ -n "$INPUT_TAG" ]; then
-            VERSION="${INPUT_TAG#v}"
-          else
-            VERSION="$(bun -e 'const pkg = await Bun.file("package.json").json(); console.log(pkg.version);' | tr -d '\r')"
-          fi
-          VERSION="$(printf '%s' "$VERSION" | tr -d '\r')"
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-      - name: Build Huma Desktop Windows NSIS installer (x64)
-        shell: bash
-        env:
-          RELEASE_VERSION: ${{ steps.meta.outputs.version }}
-          HUMA_DEFAULT_GDRIVE_CLIENT_ID: ${{ secrets.HUMA_DEFAULT_GDRIVE_CLIENT_ID }}
-          HUMA_DEFAULT_GDRIVE_CLIENT_SECRET: ${{ secrets.HUMA_DEFAULT_GDRIVE_CLIENT_SECRET }}
-        run: |
-          set -euo pipefail
-          bun run scripts/build-desktop.ts \
-            --platform=win32 \
-            --arch=x64 \
-            --version="${RELEASE_VERSION}" \
-            --out-dir="dist-windows-assets"
-          ls -la dist-windows-assets/
-          test -s dist-windows-assets/Huma-windows-x64-setup.exe
-      - name: Upload Windows Desktop release artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: desktop-windows-assets
-          path: dist-windows-assets/Huma-windows-x64-setup.exe
-          if-no-files-found: error
-          retention-days: 5
-
   build-desktop-linux:
     # Pin to the oldest supported Ubuntu LTS (glibc 2.35) so the AppImage runs across
     # Ubuntu 22.04/24.04 LTS, Debian 12+, and AppImageHub's compatibility test runner.
@@ -328,7 +263,7 @@ jobs:
           retention-days: 5
 
   publish-release:
-    needs: [test, build-desktop-macos, build-desktop-windows, build-desktop-linux]
+    needs: [test, build-desktop-macos, build-desktop-linux]
     if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
     runs-on: ubuntu-latest
     permissions:
@@ -382,16 +317,6 @@ jobs:
         with:
           name: desktop-macos-arm64-assets
           path: dist
-      - name: Download macOS Desktop release artifacts (x64)
-        uses: actions/download-artifact@v4
-        with:
-          name: desktop-macos-x64-assets
-          path: dist
-      - name: Download Windows Desktop release artifacts
-        uses: actions/download-artifact@v4
-        with:
-          name: desktop-windows-assets
-          path: dist
       - name: Download Linux Desktop release artifacts
         uses: actions/download-artifact@v4
         with:
@@ -404,9 +329,9 @@ jobs:
           cp scripts/uninstall.sh dist/uninstall.sh
           sh -n dist/install-desktop.sh
           sh -n dist/uninstall.sh
-          (cd dist && sha256sum -c checksums-macos-app-arm64.txt && sha256sum -c checksums-macos-app-x64.txt)
-          LC_ALL=C sort -k2 dist/checksums-macos-app-arm64.txt dist/checksums-macos-app-x64.txt > dist/checksums-macos-app.txt
-          rm -f dist/checksums-macos-app-arm64.txt dist/checksums-macos-app-x64.txt
+          (cd dist && sha256sum -c checksums-macos-app-arm64.txt)
+          LC_ALL=C sort -k2 dist/checksums-macos-app-arm64.txt > dist/checksums-macos-app.txt
+          rm -f dist/checksums-macos-app-arm64.txt
           chmod +x \
             dist/Huma-linux-x64.AppImage \
             dist/install-desktop.sh \
@@ -427,7 +352,7 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
-          EXPECTED_FILES="Huma-darwin-arm64.dmg,Huma-darwin-arm64.zip,Huma-darwin-x64.dmg,Huma-darwin-x64.zip,Huma-windows-x64-setup.exe,Huma-linux-x64.AppImage,Huma-linux-x64.deb,install-desktop.sh,uninstall.sh,checksums-macos-app.txt,SHA256SUMS,latest.json"
+          EXPECTED_FILES="Huma-darwin-arm64.dmg,Huma-darwin-arm64.zip,Huma-linux-x64.AppImage,Huma-linux-x64.deb,install-desktop.sh,uninstall.sh,checksums-macos-app.txt,SHA256SUMS,latest.json"
           bun run scripts/generate-release-manifest.ts \
             --dist-dir dist \
             --tag "$RELEASE_TAG" \

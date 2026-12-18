@@ -2,6 +2,24 @@
 
 All notable changes to `huma` are documented in this file.
 
+## [v2.5.3] - 2026-12-18
+
+<!-- lang:en -->
+### Synced App Version Metadata & Streamlined ARM Mac + Linux Builds
+
+- **Synced In-App Version**: Updated `Cargo.toml`, `package.json`, `apps/desktop/package.json`, and `tauri.conf.json` so the in-app version display matches the release version (`2.5.3`).
+- **Streamlined Release Matrix**: Trimmed GitHub Actions release builds to macOS Apple Silicon (`arm64`) and Linux (`x64`) only for faster builds.
+<!-- /lang:en -->
+
+---
+
+<!-- lang:zh-CN -->
+### 同步应用内版本号与精简构建目标
+
+- **同步应用内版本号**：同步更新 `Cargo.toml`、`package.json`、`apps/desktop/package.json` 与 `tauri.conf.json`，修复应用内显示版本号滞后于发布版本的问题（现统一显示 `2.5.3`）。
+- **精简 Release 构建矩阵**：仅编译 macOS Apple Silicon（`arm64`）与 Linux（`x64` / Ubuntu）版本，大幅缩短构建耗时。
+<!-- /lang:zh-CN -->
+
 ## [v2.5.2] - 2026-12-18
 
 <!-- lang:en -->

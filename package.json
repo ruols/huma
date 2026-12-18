@@ -1,7 +1,7 @@
 {
   "name": "huma",
   "private": true,
-  "version": "2.5.3",
+  "version": "2.5.4",
   "description": "Pure-Rust Multi-Harness AI Coding Session Asset Manager & High-Concurrency Sync Engine",
   "scripts": {
     "build:tsnet": "bun run scripts/build-tsnet.ts",

@@ -125,7 +125,7 @@ export function resolveAutoMirrorMode(
     if (!agent.autoMirror) return "off";
     return supportsCross ? "cross-agent" : "same-harness";
   }
-  return "same-harness";
+  return "off";
 }
 
 export function getAutoMirrorScopeCopy(

@@ -476,7 +476,7 @@ pub fn clamp_auto_mirror_mode(harness: &str, mode: AutoMirrorMode) -> AutoMirror
 ///    - `true` -> `CrossAgent` if `supports_cross_agent_mirror(slug)` else `SameHarness`
 ///    - `false` -> `Off` (preserves explicit user opt-out)
 /// 4. Else (neither key present, or harness not yet in `config.json`) -> default
-///    [`AutoMirrorMode::SameHarness`].
+///    [`AutoMirrorMode::Off`] (backup-only until the user explicitly opts in).
 pub fn resolve_harness_auto_mirror_mode(slug: &str, entry: Option<&Value>) -> AutoMirrorMode {
     if !supports_native_auto_mirror(slug) {
         return AutoMirrorMode::Off;
@@ -502,7 +502,7 @@ pub fn resolve_harness_auto_mirror_mode(slug: &str, entry: Option<&Value>) -> Au
             AutoMirrorMode::Off
         };
     }
-    AutoMirrorMode::SameHarness
+    AutoMirrorMode::Off
 }
 
 /// Persists `harnesses.<slug>.autoMirrorMode` AND keeps legacy `harnesses.<slug>.autoMirror`

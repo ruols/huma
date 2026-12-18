@@ -2,6 +2,22 @@
 
 All notable changes to `huma` are documented in this file.
 
+## [v2.5.4] - 2026-12-18
+
+<!-- lang:en -->
+### Default New Agents to Backup-Only Mode
+
+- **Backup-Only Default (`autoMirrorMode = "off"`)**: Newly detected or connected AI agents now default to backup-only mode (`off`) instead of automatically writing back sessions into local agent directories. Users can still opt in to same-tool or cross-agent write-back per agent at any time.
+<!-- /lang:en -->
+
+---
+
+<!-- lang:zh-CN -->
+### 新接入工具默认设为「仅备份」模式
+
+- **默认关闭自动写回（`autoMirrorMode = "off"`）**：新检测或新接入的 AI 工具默认采用「仅备份」模式，不再自动把其他设备的会话写回本机工具历史目录；需要自动写回时仍可在「Agent」页按需手动开启「同工具」或「跨 Agent」模式。
+<!-- /lang:zh-CN -->
+
 ## [v2.5.3] - 2026-12-18
 
 <!-- lang:en -->

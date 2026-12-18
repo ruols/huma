@@ -1210,7 +1210,7 @@ export function App() {
 
   const handleSetAutoMirrorMode = async (harness: HarnessType, mode: AutoMirrorMode) => {
     const target = harnesses.find((h) => h.harness === harness);
-    const prevMode = target ? resolveAutoMirrorMode(target) : "same-harness";
+    const prevMode = target ? resolveAutoMirrorMode(target) : "off";
     try {
       const next = await humaApi.setHarnessAutoMirrorMode(harness, mode);
       harnessesCacheRef.current = null;

@@ -8,6 +8,8 @@ import {
   IconBranch,
   IconCamera,
   IconCheck,
+  IconChevronDown,
+  IconChevronRight,
   IconCloudDownload,
   IconDownload,
   IconFolder,
@@ -628,6 +630,135 @@ const VirtualizedSessionList = React.memo(function VirtualizedSessionList({
   );
 });
 
+interface ProjectSessionGroup {
+  fingerprint: string;
+  name: string;
+  rows: UnifiedSessionRow[];
+  latestUpdatedAt: string;
+}
+
+interface GroupedSessionListProps {
+  rows: UnifiedSessionRow[];
+  selectedKey: string | null;
+  hasSearchQuery: boolean;
+  localDeviceLabel: string | null;
+  ftsSnippetByKey: Map<string, string>;
+  locale: Locale;
+  sessionsTr: TranslationBundle["sessions"];
+  onSelectSessionKey: (key: string | null) => void;
+}
+
+const GroupedSessionList = React.memo(function GroupedSessionList({
+  rows,
+  selectedKey,
+  hasSearchQuery,
+  localDeviceLabel,
+  ftsSnippetByKey,
+  locale,
+  sessionsTr,
+  onSelectSessionKey,
+}: GroupedSessionListProps) {
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+
+  const groups = useMemo<ProjectSessionGroup[]>(() => {
+    const map = new Map<string, ProjectSessionGroup>();
+    for (const row of rows) {
+      const fp = row.projectFingerprint || "_global";
+      const existing = map.get(fp);
+      if (existing) {
+        existing.rows.push(row);
+        if (row.updatedAt > existing.latestUpdatedAt) {
+          existing.latestUpdatedAt = row.updatedAt;
+        }
+      } else {
+        map.set(fp, {
+          fingerprint: fp,
+          name: row.projectName || fp,
+          rows: [row],
+          latestUpdatedAt: row.updatedAt,
+        });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => {
+      const aGlobal = a.fingerprint === "_global";
+      const bGlobal = b.fingerprint === "_global";
+      if (aGlobal !== bGlobal) return aGlobal ? 1 : -1;
+      if (b.latestUpdatedAt !== a.latestUpdatedAt) {
+        return b.latestUpdatedAt.localeCompare(a.latestUpdatedAt);
+      }
+      return a.name.localeCompare(b.name);
+    });
+  }, [rows]);
+
+  const toggleGroup = useCallback((fp: string) => {
+    setCollapsed((prev) => ({ ...prev, [fp]: !prev[fp] }));
+  }, []);
+
+  return (
+    <div
+      className="sessions-list-pane sessions-grouped-pane"
+      role="listbox"
+      tabIndex={0}
+      aria-label={sessionsTr.title}
+    >
+      {rows.length === 0 ? (
+        <div className="empty-state">
+          <div className="empty-state-title">{sessionsTr.emptyTitle}</div>
+          <div className="empty-state-desc">{sessionsTr.emptyDesc}</div>
+        </div>
+      ) : (
+        <div className="sp-project-groups">
+          {groups.map((group) => {
+            const isCollapsed = Boolean(collapsed[group.fingerprint]);
+            const label = formatSessionProjectLabel(group.name);
+            const tip = shortenHomePath(group.name);
+            return (
+              <div key={group.fingerprint} className="sp-project-group">
+                <button
+                  type="button"
+                  className="sp-project-group-header"
+                  aria-expanded={!isCollapsed}
+                  title={tip !== label ? tip : undefined}
+                  onClick={() => toggleGroup(group.fingerprint)}
+                >
+                  <span className="sp-project-group-chevron" aria-hidden="true">
+                    {isCollapsed ? <IconChevronRight size={12} /> : <IconChevronDown size={12} />}
+                  </span>
+                  <IconFolder size={13} />
+                  <span className="truncate sp-project-group-title">{label}</span>
+                  <span className="tabular sp-project-group-count">{group.rows.length}</span>
+                </button>
+                {!isCollapsed && (
+                  <div className="sp-project-group-rows">
+                    {group.rows.map((row) => {
+                      const ftsSnippet = hasSearchQuery
+                        ? lookupFtsSnippet(row, ftsSnippetByKey)
+                        : null;
+                      return (
+                        <div key={row.key} className="sp-project-group-row">
+                          <SessionListRow
+                            row={row}
+                            selected={selectedKey === row.key}
+                            locale={locale}
+                            localDeviceLabel={localDeviceLabel}
+                            ftsSnippet={ftsSnippet}
+                            sessionsTr={sessionsTr}
+                            onSelect={onSelectSessionKey}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+});
+
 export function buildUnifiedSessions(
   data: ListSessionsResult | null,
   localDeviceId?: string | null,
@@ -763,6 +894,25 @@ export function SessionsView({
   const [ftsResult, setFtsResult] = useState<SearchSessionsResult | null>(null);
   const [ftsSearching, setFtsSearching] = useState(false);
   const [stateFilter, setStateFilter] = useState<"all" | LiveSyncState>("all");
+  const [projectFilter, setProjectFilter] = useState<string>("all");
+  const [groupByProject, setGroupByProject] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem("huma.sessions.groupByProject") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const toggleGroupByProject = useCallback(() => {
+    setGroupByProject((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem("huma.sessions.groupByProject", next ? "1" : "0");
+      } catch {
+        // Ignore storage quota/sandbox errors
+      }
+      return next;
+    });
+  }, []);
   const [internalDeviceFilter, setInternalDeviceFilter] = useState<SessionDeviceFilter>("all");
   const [scrollToSelectionSeq, setScrollToSelectionSeq] = useState(0);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -837,6 +987,52 @@ export function SessionsView({
     () => filterDetectedAgents(harnesses, countsByAgent),
     [harnesses, countsByAgent],
   );
+
+  const projectOptions = useMemo(() => {
+    const map = new Map<
+      string,
+      { fingerprint: string; name: string; count: number; latestUpdatedAt: string }
+    >();
+    for (const row of allRows) {
+      if (selectedAgent !== "all" && row.harness !== selectedAgent) continue;
+      if (!matchesSessionDeviceFilter(row, activeDeviceFilter)) continue;
+      if (stateFilter !== "all" && row.state !== stateFilter) continue;
+      const fp = row.projectFingerprint || "_global";
+      const existing = map.get(fp);
+      if (existing) {
+        existing.count += 1;
+        if (row.updatedAt > existing.latestUpdatedAt) {
+          existing.latestUpdatedAt = row.updatedAt;
+        }
+      } else {
+        map.set(fp, {
+          fingerprint: fp,
+          name: formatSessionProjectLabel(row.projectName || fp),
+          count: 1,
+          latestUpdatedAt: row.updatedAt,
+        });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => {
+      const aGlobal = a.fingerprint === "_global";
+      const bGlobal = b.fingerprint === "_global";
+      if (aGlobal !== bGlobal) return aGlobal ? 1 : -1;
+      if (b.count !== a.count) return b.count - a.count;
+      if (b.latestUpdatedAt !== a.latestUpdatedAt) {
+        return b.latestUpdatedAt.localeCompare(a.latestUpdatedAt);
+      }
+      return a.name.localeCompare(b.name);
+    });
+  }, [allRows, selectedAgent, activeDeviceFilter, stateFilter]);
+
+  useEffect(() => {
+    if (
+      projectFilter !== "all" &&
+      !projectOptions.some((opt) => opt.fingerprint === projectFilter)
+    ) {
+      setProjectFilter("all");
+    }
+  }, [projectFilter, projectOptions]);
 
   const crossImportTargets = useMemo<HarnessType[]>(() => {
     const seen = new Set<HarnessType>();
@@ -917,6 +1113,7 @@ export function SessionsView({
       if (selectedAgent !== "all" && row.harness !== selectedAgent) return false;
       if (!matchesSessionDeviceFilter(row, activeDeviceFilter)) return false;
       if (stateFilter !== "all" && row.state !== stateFilter) return false;
+      if (projectFilter !== "all" && row.projectFingerprint !== projectFilter) return false;
       if (q) {
         const localMatch =
           row.title.toLowerCase().includes(q) ||
@@ -931,7 +1128,15 @@ export function SessionsView({
       }
       return true;
     });
-  }, [allRows, selectedAgent, activeDeviceFilter, stateFilter, search, ftsSnippetByKey]);
+  }, [
+    allRows,
+    selectedAgent,
+    activeDeviceFilter,
+    stateFilter,
+    projectFilter,
+    search,
+    ftsSnippetByKey,
+  ]);
 
   const currentRow = useMemo(() => {
     if (filtered.length === 0) return null;
@@ -955,7 +1160,7 @@ export function SessionsView({
     }
   }, [currentRow, selectedSessionKey, onSelectSessionKey]);
 
-  const filterKey = `${search}\0${selectedAgent}\0${activeDeviceFilter}\0${stateFilter}`;
+  const filterKey = `${search}\0${selectedAgent}\0${activeDeviceFilter}\0${stateFilter}\0${projectFilter}\0${groupByProject ? "g" : "f"}`;
   const hasSearchQuery = search.trim().length > 0;
   const hasAnyBadgeRow = useMemo(() => filtered.some(hasRowExtraBadges), [filtered]);
 
@@ -1456,6 +1661,43 @@ export function SessionsView({
           />
 
           <select
+            className="select select-sm sessions-project-select"
+            aria-label={isZh ? "按项目筛选" : "Filter by project"}
+            value={projectFilter}
+            onChange={(e) => setProjectFilter(e.target.value)}
+          >
+            <option value="all">
+              {isZh
+                ? `全部项目 (${projectOptions.length})`
+                : `All Projects (${projectOptions.length})`}
+            </option>
+            {projectOptions.map((proj) => (
+              <option key={proj.fingerprint} value={proj.fingerprint}>
+                {proj.name} ({proj.count})
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            className={`btn btn-sm sessions-group-toggle chrome ${groupByProject ? "active" : ""}`}
+            aria-pressed={groupByProject}
+            title={
+              isZh
+                ? groupByProject
+                  ? "切换为按时间平铺列表"
+                  : "按项目分组折叠展示"
+                : groupByProject
+                  ? "Switch to chronological list"
+                  : "Group sessions by project"
+            }
+            onClick={toggleGroupByProject}
+          >
+            <IconFolder size={13} />
+            <span>{isZh ? "按项目" : "Grouped"}</span>
+          </button>
+
+          <select
             className="select select-sm"
             aria-label={isZh ? "按同步状态筛选" : "Filter by sync status"}
             value={stateFilter}
@@ -1489,19 +1731,32 @@ export function SessionsView({
 
       {/* Luminance-Stepped 2-Pane Split */}
       <div className="sessions-split">
-        <VirtualizedSessionList
-          rows={filtered}
-          selectedKey={currentRow?.key ?? null}
-          filterKey={filterKey}
-          hasAnyBadgeRow={hasAnyBadgeRow}
-          hasSearchQuery={hasSearchQuery}
-          localDeviceLabel={localDeviceLabel}
-          ftsSnippetByKey={ftsSnippetByKey}
-          locale={locale}
-          sessionsTr={tr.sessions}
-          scrollToSelectionSeq={scrollToSelectionSeq}
-          onSelectSessionKey={onSelectSessionKey}
-        />
+        {groupByProject ? (
+          <GroupedSessionList
+            rows={filtered}
+            selectedKey={currentRow?.key ?? null}
+            hasSearchQuery={hasSearchQuery}
+            localDeviceLabel={localDeviceLabel}
+            ftsSnippetByKey={ftsSnippetByKey}
+            locale={locale}
+            sessionsTr={tr.sessions}
+            onSelectSessionKey={onSelectSessionKey}
+          />
+        ) : (
+          <VirtualizedSessionList
+            rows={filtered}
+            selectedKey={currentRow?.key ?? null}
+            filterKey={filterKey}
+            hasAnyBadgeRow={hasAnyBadgeRow}
+            hasSearchQuery={hasSearchQuery}
+            localDeviceLabel={localDeviceLabel}
+            ftsSnippetByKey={ftsSnippetByKey}
+            locale={locale}
+            sessionsTr={tr.sessions}
+            scrollToSelectionSeq={scrollToSelectionSeq}
+            onSelectSessionKey={onSelectSessionKey}
+          />
+        )}
 
         {/* Right Detail Pane — Airy, Title FIRST! */}
         <div className="session-detail-pane">

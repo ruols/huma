@@ -1502,7 +1502,12 @@ impl V2Engine {
                                 .get_session(b.session_id)
                                 .ok()
                                 .flatten()
-                                .is_some_and(|s| s.project_id.is_global()));
+                                .is_some_and(|s| s.project_id.is_global())
+                            || db
+                                .get_project(&identity.project_id)
+                                .ok()
+                                .flatten()
+                                .is_some_and(|p| p.name != identity.name));
                     if !needs_native_mirror_backfill
                         && !mirror_may_have_continued
                         && !needs_project_reclassify

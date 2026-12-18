@@ -24,13 +24,19 @@ pub use native_mirror::{
     AntigravityReconcileInput, CLI_SUMMARIES_PROTO_FILENAME, DESKTOP_SUMMARIES_PROTO_FILENAME,
 };
 
-pub use summary_db::read_antigravity_project_names;
+pub use summary_db::{read_antigravity_config_project_names, read_antigravity_project_names};
 
 /// Collects Antigravity logical project display names (`project_id -> name`) across
-/// Antigravity Desktop (`~/.gemini/antigravity`, `~/.gemini/antigravity-insiders`) and
-/// Antigravity CLI (`~/.gemini/antigravity-cli` / `$ANTIGRAVITY_CLI_HOME`).
+/// `~/.gemini/config/projects/*.json` (authoritative, real-time) and falls back to
+/// `conversation_summaries.db` (`conversations_fts`) across Antigravity Desktop and CLI.
 pub fn resolve_antigravity_project_name_map(env: &AdapterEnv) -> HashMap<String, String> {
     let mut merged = HashMap::new();
+    let gemini_dir = env.home_dir.join(".gemini");
+    if !env.is_tcc_protected(&gemini_dir) && gemini_dir.is_dir() {
+        for (pid, name) in read_antigravity_config_project_names(&gemini_dir) {
+            merged.insert(pid, name);
+        }
+    }
     let mut dirs = AntigravityAdapter::new().base_dirs(env);
     let cli_dir = crate::tier1::agy_cli::AgyCliAdapter::new().resolve_dir(env);
     if !dirs.iter().any(|d| d == &cli_dir) {

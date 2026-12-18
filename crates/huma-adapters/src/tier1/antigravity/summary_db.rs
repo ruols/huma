@@ -235,6 +235,63 @@ pub fn read_antigravity_summaries(base_dir: &Path) -> Vec<AntigravitySummaryRow>
 }
 
 /// Safely reads Antigravity logical project display names (`project_id -> project_name`)
+/// from `~/.gemini/config/projects/*.json` (the authoritative real-time project metadata store).
+/// Returns an empty map cleanly when the directory is absent or unreadable.
+pub fn read_antigravity_config_project_names(gemini_dir: &Path) -> HashMap<String, String> {
+    let projects_dir = gemini_dir.join("config").join("projects");
+    let Ok(read_dir) = fs::read_dir(&projects_dir) else {
+        return HashMap::new();
+    };
+
+    let mut names = HashMap::new();
+    for entry in read_dir.flatten() {
+        let Ok(ft) = entry.file_type() else {
+            continue;
+        };
+        if !ft.is_file() {
+            continue;
+        }
+        let path = entry.path();
+        let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+            continue;
+        };
+        if !ext.eq_ignore_ascii_case("json") {
+            continue;
+        }
+        let Ok(raw) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(Value::Object(obj)) = serde_json::from_str::<Value>(&raw) else {
+            continue;
+        };
+        let pid = obj
+            .get("id")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string)
+            .or_else(|| {
+                path.file_stem()
+                    .and_then(|s| s.to_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToString::to_string)
+            });
+        let pname = obj
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        if let (Some(id), Some(name)) = (pid, pname) {
+            if id != "outside-of-project" {
+                names.insert(id, name.to_string());
+            }
+        }
+    }
+    names
+}
+
+/// Safely reads Antigravity logical project display names (`project_id -> project_name`)
 /// from `conversation_summaries.db` by joining `conversation_summaries` with `conversations_fts`.
 /// Returns an empty map cleanly when the database or `conversations_fts` table is absent.
 pub fn read_antigravity_project_names(base_dir: &Path) -> HashMap<String, String> {
@@ -431,6 +488,46 @@ mod tests {
         assert_eq!(
             names.get("proj-2").map(String::as_str),
             Some("Antigravity iOS App")
+        );
+        assert!(!names.contains_key("outside-of-project"));
+    }
+
+    #[test]
+    fn reads_antigravity_config_project_names_from_json_files() {
+        let tmp = TempDir::new().unwrap();
+        assert!(read_antigravity_config_project_names(tmp.path()).is_empty());
+
+        let proj_dir = tmp.path().join("config").join("projects");
+        fs::create_dir_all(&proj_dir).unwrap();
+        fs::write(
+            proj_dir.join("5f5c3983-0078-43e2-b6d2-9356717c96c0.json"),
+            r#"{"id":"5f5c3983-0078-43e2-b6d2-9356717c96c0","name":"代理软件"}"#,
+        )
+        .unwrap();
+        fs::write(
+            proj_dir.join("5da8df41-3ac9-42a7-9ea6-16cd3b20b270.json"),
+            r#"{"id":"5da8df41-3ac9-42a7-9ea6-16cd3b20b270","name":"多Agent同步"}"#,
+        )
+        .unwrap();
+        fs::write(
+            proj_dir.join("outside-of-project.json"),
+            r#"{"id":"outside-of-project","name":"Ignored"}"#,
+        )
+        .unwrap();
+        fs::write(proj_dir.join("broken.json"), "not valid json").unwrap();
+
+        let names = read_antigravity_config_project_names(tmp.path());
+        assert_eq!(
+            names
+                .get("5f5c3983-0078-43e2-b6d2-9356717c96c0")
+                .map(String::as_str),
+            Some("代理软件")
+        );
+        assert_eq!(
+            names
+                .get("5da8df41-3ac9-42a7-9ea6-16cd3b20b270")
+                .map(String::as_str),
+            Some("多Agent同步")
         );
         assert!(!names.contains_key("outside-of-project"));
     }

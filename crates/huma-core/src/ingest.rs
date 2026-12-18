@@ -378,9 +378,14 @@ pub fn ingest_exported_session(
 
     let existing_project = db.get_project(&project_id)?;
     let project_hlc = clock.tick();
+    let project_name_changed = existing_project.as_ref().is_some_and(|prev| {
+        !project_id.is_global()
+            && !project_identity.name.trim().is_empty()
+            && prev.name != project_identity.name
+    });
     let project_needs_outbox = match &existing_project {
         None => true,
-        Some(prev) => !prev.harnesses.contains(&req.harness),
+        Some(prev) => !prev.harnesses.contains(&req.harness) || project_name_changed,
     };
     let project_to_upsert = match &existing_project {
         Some(prev) => {
@@ -393,8 +398,16 @@ pub fn ingest_exported_session(
             Project {
                 project_id: prev.project_id.clone(),
                 org_id: prev.org_id.clone(),
-                name: prev.name.clone(),
-                name_hlc: prev.name_hlc,
+                name: if project_name_changed {
+                    project_identity.name.clone()
+                } else {
+                    prev.name.clone()
+                },
+                name_hlc: if project_name_changed {
+                    project_hlc
+                } else {
+                    prev.name_hlc
+                },
                 kind: prev.kind,
                 git_root_commit: prev
                     .git_root_commit

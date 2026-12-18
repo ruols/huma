@@ -2,6 +2,24 @@
 
 All notable changes to `huma` are documented in this file.
 
+## [v2.5.2] - 2026-12-18
+
+<!-- lang:en -->
+### Real-Time Antigravity Project Names & Automatic Rename Sync
+
+- **Read Authoritative `~/.gemini/config/projects/*.json`**: Prioritized `~/.gemini/config/projects/*.json` over `conversations_fts` when resolving Antigravity / `agy-cli` logical project names, so newly created projects (not yet indexed in FTS) and renamed projects immediately show their accurate display name instead of falling back to `Project <id>`.
+- **Automatic Project Rename Propagation**: Updated ingestion and fast-skip checks so when an existing project's resolved name changes (e.g., from fallback `Project <id>` or an old name to the latest display name), Huma updates the local index and emits a `ProjectUpsert` WAL event to sync the rename across devices.
+<!-- /lang:en -->
+
+---
+
+<!-- lang:zh-CN -->
+### Antigravity 实时项目名解析与改名自动同步
+
+- **优先读取 `~/.gemini/config/projects/*.json`**：解析 Antigravity / `agy-cli` 逻辑项目名时改为优先读取权威配置目录 `~/.gemini/config/projects/*.json`（`conversations_fts` 仅作兜底），彻底解决新建项目尚未进入 FTS 索引时显示 `Project <id>` 以及项目改名后仍显示旧名称的问题。
+- **项目改名自动刷新与多端同步**：当检测到已有项目名称发生变化时自动跳过 fast-skip，更新本地索引并通过 WAL `ProjectUpsert` 同步到其他设备。
+<!-- /lang:zh-CN -->
+
 ## [v2.5.1] - 2026-12-18
 
 <!-- lang:en -->

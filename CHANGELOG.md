@@ -2,6 +2,26 @@
 
 All notable changes to `huma` are documented in this file.
 
+## [v2.5.1] - 2026-12-18
+
+<!-- lang:en -->
+### Antigravity Native Project Grouping & Sessions Project Filter
+
+- **Antigravity / `agy-cli` Logical Project Fallback**: When an Antigravity or `agy-cli` session has no dedicated local workspace directory (or resolves to `_global`), Huma now reads the native `project_id` and display name from `conversation_summaries.db` (`conversations_fts`) and groups sessions under deterministic virtual projects instead of lumping them into `Global Sessions`, while preserving Git/directory fingerprints for sessions bound to code repositories.
+- **Automatic `_global` Session Upgrade**: Existing tracked sessions previously placed under `_global` automatically upgrade to their resolved native project on re-ingest and propagate cleanly across synced devices via WAL `SessionUpsert`.
+- **Sessions Project Filter & Collapsible Grouped View**: Added a project filter dropdown (`All Projects`) and a persistent `Grouped` toggle in `SessionsView` so sessions can be filtered or browsed in collapsible per-project groups alongside the chronological list.
+<!-- /lang:en -->
+
+---
+
+<!-- lang:zh-CN -->
+### Antigravity 原生项目分组与会话项目筛选视图
+
+- **Antigravity / `agy-cli` 原生逻辑项目回退分组**：当 Antigravity 或 `agy-cli` 会话未绑定独立本地代码目录（或目录落入 `_global`）时，自动从 `conversation_summaries.db`（`conversations_fts`）读取原生 `project_id` 与中文项目名生成跨端一致的独立项目分组；已绑定独立代码仓库/目录的会话仍沿用原有 Git/目录指纹以兼容跨工具同步。
+- **存量 `_global` 会话自动归位**：此前已入库在 `Global Sessions` 中的存量会话会在扫描时自动升级归类到对应原生项目，并通过 WAL `SessionUpsert` 同步到其他设备。
+- **会话页项目筛选与按项目分组视图**：在「会话」顶部筛选栏新增「全部项目」下拉框与可记忆状态的「按项目」折叠分组切换按钮，支持按项目一键筛选或分组展开查看。
+<!-- /lang:zh-CN -->
+
 ## [v2.5.0] - 2026-12-09
 
 <!-- lang:en -->
